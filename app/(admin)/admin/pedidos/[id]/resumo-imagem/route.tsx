@@ -3,6 +3,9 @@ import { getActiveStore } from "@/lib/store/get-active-store";
 import { getStorePrivate } from "@/lib/store/private";
 import { getOrder } from "@/lib/orders/queries";
 import { describeItemVariants } from "@/lib/orders/item-variants";
+import { formatCpfCnpj } from "@/lib/br/document";
+import { buildPixPayload, normalizePixKey } from "@/lib/pix/br-code";
+import { qrSvgDataUri } from "@/lib/qr/svg";
 import {
   OrderImage,
   ORDER_IMAGE_WIDTH,
@@ -36,6 +39,15 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   // Chave Pix só quando ainda há o que pagar (e o pedido não foi cancelado).
   const needsPayment = order.status !== "cancelled" && totalAmount - paidAmount > 0;
 
+  const rawKey = needsPayment ? storePrivate.pix_key : null;
+  const normalizedKey = rawKey ? normalizePixKey(rawKey) : null;
+  const pixPayload = normalizedKey
+    ? buildPixPayload({ key: normalizedKey, merchantName: store.name, merchantCity: store.city })
+    : null;
+  const pixQr = pixPayload ? await qrSvgDataUri(pixPayload) : null;
+  const keyDigits = normalizedKey && /^\d{11}$|^\d{14}$/.test(normalizedKey) ? normalizedKey : null;
+  const pixKeyLabel = keyDigits ? formatCpfCnpj(keyDigits) : (normalizedKey ?? rawKey);
+
   const data: OrderImageData = {
     storeName: store.name,
     logo,
@@ -50,7 +62,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     })),
     totalAmount,
     paidAmount,
-    pixKey: needsPayment ? storePrivate.pix_key : null,
+    pixKey: pixKeyLabel,
+    pixKeyType: keyDigits ? (keyDigits.length === 14 ? "CNPJ" : "CPF") : null,
+    pixQr,
   };
 
   const download = new URL(_request.url).searchParams.get("baixar") === "1";
