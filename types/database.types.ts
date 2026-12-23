@@ -148,6 +148,41 @@ export interface Database {
         Update: Partial<Database["public"]["Tables"]["store_domains"]["Insert"]>;
         Relationships: [];
       };
+      /** Personalização da imagem do pedido por loja (migration 0054): RLS só para a dona. */
+      store_order_image_settings: {
+        Row: {
+          store_id: string;
+          show_thanks: boolean;
+          thanks_message: string | null;
+          show_verse: boolean;
+          verse_text: string | null;
+          verse_reference: string | null;
+          signature: string | null;
+          color_background: string | null;
+          color_primary: string | null;
+          color_details: string | null;
+          show_payment: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          store_id: string;
+          show_thanks?: boolean;
+          thanks_message?: string | null;
+          show_verse?: boolean;
+          verse_text?: string | null;
+          verse_reference?: string | null;
+          signature?: string | null;
+          color_background?: string | null;
+          color_primary?: string | null;
+          color_details?: string | null;
+          show_payment?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["store_order_image_settings"]["Insert"]>;
+        Relationships: [];
+      };
       /** Pix e precificação PRIVADOS da loja (migration 0037): RLS só para a dona. */
       store_private: {
         Row: {

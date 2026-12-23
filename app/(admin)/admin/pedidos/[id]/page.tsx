@@ -9,6 +9,7 @@ import { ActionLink } from "@/components/ui/action";
 import { OrderStatusControl } from "./order-status-control";
 import { CancelOrderButton } from "./cancel-order-button";
 import { InvoiceButton } from "./invoice-button";
+import { ShareOrderImageButton } from "./share-order-image-button";
 import { getStorePrivate } from "@/lib/store/private";
 import { OrderCostSection } from "./order-cost-section"
 import { StatusPill } from "@/components/admin/status-pill";
@@ -71,9 +72,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               totalAmount={order.total_amount}
               pixKey={storePrivate.pix_key}
             />
-            <ActionLink href={`/admin/pedidos/${id}/resumo-imagem`} external variant="outline" className="h-10 px-5">
-              Imagem do pedido
-            </ActionLink>
+            <ShareOrderImageButton orderId={id} customerName={order.customer?.name ?? "Cliente"} />
             <ActionLink href={`/admin/pedidos/${id}/agradecimento`} variant="outline" className="h-10 px-5">
               Cartão de agradecimento
             </ActionLink>

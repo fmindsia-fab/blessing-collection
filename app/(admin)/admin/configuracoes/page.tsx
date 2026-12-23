@@ -8,6 +8,8 @@ import { BrandFontUpload } from "./brand-font-upload";
 import { ShareButton } from "@/components/shared/share-button";
 import { BillingSection } from "./billing-section";
 import { getPlanPriceLabel } from "@/lib/stripe/price";
+import { OrderImageSettingsForm } from "./order-image-settings-form";
+import { getOrderImageSettings, resolveOrderImageStyle } from "@/lib/orders/image-settings";
 import { PageSection as SettingsSection } from "@/components/admin/page-section";
 
 const CHECKOUT_NOTICE: Record<string, { ok: boolean; text: string }> = {
@@ -33,6 +35,7 @@ const SECTION_LINKS = [
   { id: "dados", label: "Dados da loja" },
   { id: "fonte", label: "Fonte" },
   { id: "logo", label: "Logo" },
+  { id: "imagem-pedido", label: "Imagem do pedido" },
   { id: "divulgar", label: "Divulgar" },
   { id: "assinatura", label: "Assinatura" },
 ];
@@ -48,6 +51,8 @@ export default async function AdminSettingsPage({
   const storePrivate = await getStorePrivate(store.id);
   const siteUrl = await getSiteUrl();
   const planPriceLabel = await getPlanPriceLabel();
+  const imageSettings = await getOrderImageSettings(store.id);
+  const imageStyle = resolveOrderImageStyle({ colorBackground: "", colorPrimary: "", colorDetails: "" }, store);
 
   const supabase = await createServerSupabaseClient();
   const { data: subscription } = await supabase
@@ -99,6 +104,13 @@ export default async function AdminSettingsPage({
 
       <SettingsSection id="logo">
         <StoreLogoForm logoUrl={store.logo_url} />
+      </SettingsSection>
+
+      <SettingsSection id="imagem-pedido">
+        <OrderImageSettingsForm
+          settings={imageSettings}
+          brand={{ primary: imageStyle.primary, details: imageStyle.details, background: imageStyle.background }}
+        />
       </SettingsSection>
 
       <SettingsSection id="divulgar">

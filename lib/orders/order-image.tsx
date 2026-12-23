@@ -1,16 +1,22 @@
-import type React from "react";
 import sharp from "sharp";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { formatBRL, formatOrderDate } from "./labels";
+import type { OrderImageStyle } from "./image-settings";
 
-// Imagem de resumo do pedido (PNG) para enviar à cliente pelo WhatsApp: logo da loja, nome da
-// cliente, capa de cada peça com as variações escolhidas, total e chave Pix.
-// Montada por código (Satori/ImageResponse), não por IA generativa: texto, valores e chave Pix
-// precisam sair exatamente certos, e um modelo de imagem erra letras e números.
+// Imagem de resumo do pedido (PNG) para enviar à cliente pelo WhatsApp. Composição editorial
+// sóbria: logo, "Especialmente para você", fotos originais das peças com as informações abaixo,
+// total, pagamento via Pix e agradecimento. Montada por código (Satori/ImageResponse), nunca por
+// IA generativa: fotos, valores e chave Pix saem exatamente como cadastrados.
 
 export const ORDER_IMAGE_WIDTH = 1080;
-const GAP = 28;
+/** Logo 25% menor que a primeira versão (520×150), mesma proporção. */
+export const LOGO_BOX = { width: 390, height: 112 };
+
+const FRAME_INSET = 28;
+const SIDE_PADDING = 56;
+const CONTENT_WIDTH = ORDER_IMAGE_WIDTH - 2 * (FRAME_INSET + SIDE_PADDING); // 912
+const GAP = 32;
 
 export type OrderImageItem = {
   name: string;
@@ -24,22 +30,24 @@ export type OrderImageItem = {
 export type OrderImageData = {
   storeName: string;
   logo: { dataUri: string; width: number; height: number } | null;
-  customerName: string;
+  customerFirstName: string;
+  /** Código curto do pedido, discreto no cabeçalho. */
+  orderCode: string;
   orderDate: string;
   items: OrderImageItem[];
   totalAmount: number;
   paidAmount: number;
-  /** Só preenchida quando ainda há valor a receber; senão a chave Pix não aparece. */
-  pixKey: string | null;
-  /** Tipo da chave para o rótulo ("CNPJ", "CPF"...), quando dá para saber. */
-  pixKeyType: string | null;
-  /** QR do "Pix copia e cola" (data URI SVG); null quando a chave não é reconhecida. */
-  pixQr: string | null;
+  /** Só preenchido quando ainda há valor a receber e a loja quer mostrar o pagamento. */
+  payment: { type: string; label: string; beneficiary: string } | null;
+  thanks: string | null;
+  verse: { text: string; reference: string } | null;
+  signature: string;
+  style: OrderImageStyle;
 };
 
-/** Tamanho do cartão de foto: uma peça sozinha fica grande; duas ou mais ficam lado a lado. */
+/** Tamanho da foto: uma peça fica grande e centralizada; duas ou mais ficam em duas colunas. */
 export function getCardSize(itemCount: number): { width: number; height: number } {
-  return itemCount === 1 ? { width: 640, height: 600 } : { width: 450, height: 520 };
+  return itemCount === 1 ? { width: 600, height: 600 } : { width: (CONTENT_WIDTH - GAP) / 2, height: 520 };
 }
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -64,10 +72,10 @@ export async function fetchImageAsPng(
     const input = Buffer.from(await response.arrayBuffer());
     if (input.length > MAX_IMAGE_BYTES) return null;
 
-    // 2x para ficar nítida em tela de celular.
+    // 2x para ficar nítida em tela de celular. A foto só é recortada para caber no quadro.
     const { data, info } = await sharp(input)
       .rotate()
-      .resize(box.width * 2, box.height * 2, { fit, withoutEnlargement: fit === "inside" })
+      .resize(Math.round(box.width * 2), Math.round(box.height * 2), { fit, withoutEnlargement: fit === "inside" })
       .png()
       .toBuffer({ resolveWithObject: true });
 
@@ -81,102 +89,165 @@ export async function fetchImageAsPng(
   }
 }
 
-let fontsPromise: Promise<{ name: string; data: Buffer; weight: 600 | 700; style: "normal" }[]> | null = null;
+type OrderImageFont = { name: string; data: Buffer; weight: 400 | 500 | 600; style: "normal" | "italic" };
+let fontsPromise: Promise<OrderImageFont[]> | null = null;
 
-/** Playfair Display (serifada, como o logo) para os textos e Lora para os números: a Playfair usa
- * algarismos "antigos" (o 9 e o 0 desalinhados), ruins para ler valores e a chave Pix. Lidas uma vez. */
+const FONT_FILES: { name: string; file: string; weight: 400 | 500 | 600; style: "normal" | "italic" }[] = [
+  { name: "Cormorant", file: "cormorant-500-normal", weight: 500, style: "normal" },
+  { name: "Cormorant", file: "cormorant-600-normal", weight: 600, style: "normal" },
+  { name: "Cormorant", file: "cormorant-500-italic", weight: 500, style: "italic" },
+  { name: "Montserrat", file: "montserrat-400-normal", weight: 400, style: "normal" },
+  { name: "Montserrat", file: "montserrat-500-normal", weight: 500, style: "normal" },
+  { name: "Montserrat", file: "montserrat-600-normal", weight: 600, style: "normal" },
+];
+
+/** Cormorant Garamond nos títulos e Montserrat nas informações; lidas uma vez (.woff em assets/fonts). */
 export function loadOrderImageFonts() {
   fontsPromise ??= Promise.all(
-    (["Playfair", "Lora"] as const).flatMap((name) =>
-      ([600, 700] as const).map(async (weight) => ({
-        name,
-        data: await readFile(join(process.cwd(), "assets", "fonts", `${name.toLowerCase()}-${weight}.woff`)),
-        weight,
-        style: "normal" as const,
-      })),
-    ),
+    FONT_FILES.map(async (font) => ({
+      name: font.name,
+      data: await readFile(join(process.cwd(), "assets", "fonts", `${font.file}.woff`)),
+      weight: font.weight,
+      style: font.style,
+    })),
   );
   return fontsPromise;
 }
 
+// ---- Altura dinâmica -------------------------------------------------------------------------
+// O Satori precisa da altura final. Estimamos quantas linhas cada texto ocupa (com folga) e o
+// rodapé flexível absorve a sobra: nenhum texto longo é cortado.
+
+function lines(text: string, widthPx: number, fontSize: number, charWidth: number): number {
+  const perLine = Math.max(8, Math.floor(widthPx / (fontSize * charWidth)));
+  return Math.max(1, Math.ceil(text.length / perLine));
+}
+
+function itemInfoHeight(item: OrderImageItem, count: number): number {
+  const width = getCardSize(count).width;
+  const nameSize = count === 1 ? 44 : 34;
+  const variantSize = count === 1 ? 21 : 19;
+  const priceSize = count === 1 ? 26 : 23;
+  const name = lines(item.name, width, nameSize, 0.52) * nameSize * 1.2;
+  const variant = item.variantName ? 8 + lines(item.variantName, width, variantSize, 0.62) * variantSize * 1.45 : 0;
+  return 26 + name + variant + 12 + priceSize * 1.5;
+}
+
+function chunkRows(items: OrderImageItem[]): OrderImageItem[][] {
+  const perRow = items.length === 1 ? 1 : 2;
+  const rows: OrderImageItem[][] = [];
+  for (let i = 0; i < items.length; i += perRow) rows.push(items.slice(i, i + perRow));
+  return rows;
+}
+
 export function getOrderImageHeight(data: OrderImageData): number {
-  const { height } = getCardSize(data.items.length);
-  const rows = Math.ceil(data.items.length / 2);
-  const header = 330;
-  const photos = rows * height + (rows - 1) * GAP;
-  const total = 150 + (data.paidAmount > 0 ? 110 : 0);
-  const pix = data.pixKey ? (data.pixQr ? 300 : 330) : 0;
-  const footer = 190;
-  // Uma peça só: o selo com nome e preço fica abaixo da foto, não por cima.
-  const badgeBelow = data.items.length === 1 ? 150 : 0;
-  return header + photos + badgeBelow + 40 + total + pix + footer;
-}
+  const count = data.items.length;
+  const card = getCardSize(count);
+  const rows = chunkRows(data.items);
 
-const NUM = "Lora, serif";
-
-const C = {
-  wine: "#6e1230",
-  wineDark: "#4f0b22",
-  gold: "#c9a24b",
-  goldLight: "#f3d27a",
-  cream: "#fff4ea",
-  ink: "#5c0f2a",
-  muted: "#7a5a55",
-};
-
-function Heart({ size }: { size: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={C.gold} strokeWidth="1.6" strokeLinejoin="round">
-      <path d="M12 20.5C6 15.6 3.2 12.6 3.2 9.2 3.2 6.8 5 5 7.3 5c1.8 0 3.5 1 4.7 2.8C13.2 6 14.9 5 16.7 5 19 5 20.8 6.8 20.8 9.2c0 3.4-2.8 6.4-8.8 11.3z" />
-    </svg>
+  const photos = rows.reduce(
+    (sum, row, index) =>
+      sum + card.height + Math.max(...row.map((item) => itemInfoHeight(item, count))) + (index > 0 ? 40 : 0),
+    0,
   );
+
+  const header = 56 + LOGO_BOX.height + 40 + 34 + 62 + 16 + 24 + 56;
+  const total = 56 + 240 + (data.paidAmount > 0 ? 70 : 0);
+  const payment = data.payment ? 56 + 230 : 0;
+  const thanks = data.thanks ? 34 + lines(data.thanks, 780, 32, 0.45) * 46 : 0;
+  const verse = data.verse ? 34 + lines(data.verse.text, 700, 28, 0.45) * 40 + (data.verse.reference ? 40 : 0) : 0;
+  const closing = 56 + 2 + 40 + 44 + 56 + thanks + verse;
+  return Math.ceil(header + photos + total + payment + closing);
 }
 
-function Badge({
-  item,
-  count,
-  style,
-}: {
-  item: OrderImageItem;
-  count: number;
-  style: React.CSSProperties;
-}) {
+// ---- Componentes -------------------------------------------------------------------------------
+
+const SERIF = "Cormorant, serif";
+const SANS = "Montserrat, sans-serif";
+
+function Hairline({ color, width = 72 }: { color: string; width?: number }) {
+  return <div style={{ display: "flex", width, height: 2, background: color }} />;
+}
+
+function ItemBlock({ item, count, style }: { item: OrderImageItem; count: number; style: OrderImageStyle }) {
+  const card = getCardSize(count);
+  const nameSize = count === 1 ? 44 : 34;
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        padding: "14px 20px 16px 20px",
-        background: "rgba(255, 246, 238, 0.97)",
-        border: "2px solid #f0d9b8",
-        borderRadius: 40,
-        ...style,
-      }}
-    >
-      <div style={{ display: "flex", fontSize: count === 1 ? 40 : 32, fontWeight: 700, textAlign: "center", lineHeight: 1.15, color: C.wineDark }}>
-        {item.name}
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: card.width }}>
+      <div
+        style={{
+          display: "flex",
+          width: card.width,
+          height: card.height,
+          borderRadius: 30,
+          overflow: "hidden",
+          background: "#efe6da",
+          border: `2px solid ${style.details}`,
+        }}
+      >
+        {item.coverDataUri ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={item.coverDataUri} width={card.width} height={card.height} alt="" style={{ objectFit: "cover" }} />
+        ) : null}
       </div>
-      {item.variantName ? (
-        <div style={{ display: "flex", fontSize: 21, textAlign: "center", color: C.muted, marginTop: 4, lineHeight: 1.2 }}>
-          {item.variantName}
+
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginTop: 26, textAlign: "center" }}>
+        <div
+          style={{
+            display: "flex",
+            fontFamily: SERIF,
+            fontWeight: 600,
+            fontSize: nameSize,
+            lineHeight: 1.15,
+            color: style.ink,
+            justifyContent: "center",
+            textAlign: "center",
+          }}
+        >
+          {item.name}
         </div>
-      ) : null}
-      <div style={{ display: "flex", width: "86%", height: 1, background: C.gold, margin: "8px 0 6px 0" }} />
-      <div style={{ display: "flex", fontFamily: NUM, fontSize: count === 1 ? 44 : 38, fontWeight: 700, color: C.wineDark }}>
-        {item.quantity > 1 ? `${item.quantity}× ` : ""}
-        {formatBRL(item.unitPrice)}
+        {item.variantName ? (
+          <div
+            style={{
+              display: "flex",
+              fontFamily: SANS,
+              fontWeight: 400,
+              fontSize: count === 1 ? 21 : 19,
+              lineHeight: 1.45,
+              color: style.muted,
+              marginTop: 8,
+              justifyContent: "center",
+              textAlign: "center",
+            }}
+          >
+            {item.variantName}
+          </div>
+        ) : null}
+        <div
+          style={{
+            display: "flex",
+            fontFamily: SANS,
+            fontWeight: 500,
+            fontSize: count === 1 ? 26 : 23,
+            color: style.ink,
+            marginTop: 12,
+            letterSpacing: 0.5,
+          }}
+        >
+          {item.quantity > 1
+            ? `${item.quantity} × ${formatBRL(item.unitPrice)}  ·  ${formatBRL(item.quantity * item.unitPrice)}`
+            : formatBRL(item.unitPrice)}
+        </div>
       </div>
     </div>
   );
 }
 
 export function OrderImage({ data }: { data: OrderImageData }) {
-  const pending = Math.max(0, data.totalAmount - data.paidAmount);
+  const { style } = data;
   const count = data.items.length;
-  const card = getCardSize(count);
-  const totalLabel = count === 1 ? "Total da peça:" : `Total das ${count} peças:`;
-  const serif = "Playfair, serif";
+  const pending = Math.max(0, data.totalAmount - data.paidAmount);
+  const rows = chunkRows(data.items);
 
   return (
     <div
@@ -184,15 +255,12 @@ export function OrderImage({ data }: { data: OrderImageData }) {
         width: "100%",
         height: "100%",
         display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        background: "linear-gradient(180deg, #fbece3 0%, #f6dfd3 100%)",
-        fontFamily: serif,
-        color: C.ink,
-        padding: 26,
+        padding: FRAME_INSET,
+        background: style.background,
+        color: style.ink,
+        fontFamily: SANS,
       }}
     >
-      {/* Moldura dourada */}
       <div
         style={{
           display: "flex",
@@ -200,177 +268,261 @@ export function OrderImage({ data }: { data: OrderImageData }) {
           alignItems: "center",
           width: "100%",
           height: "100%",
-          border: `3px solid ${C.gold}`,
-          borderRadius: 22,
-          padding: "34px 44px 0 44px",
+          border: `2px solid ${style.details}`,
+          padding: `56px ${SIDE_PADDING}px 0 ${SIDE_PADDING}px`,
         }}
       >
-        {/* Logo */}
-        <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: 130 }}>
+        {/* Cabeçalho */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: LOGO_BOX.height }}>
           {data.logo ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={data.logo.dataUri} width={data.logo.width} height={data.logo.height} alt="" />
           ) : (
-            <div style={{ display: "flex", fontSize: 84, fontWeight: 700, color: C.wineDark }}>{data.storeName}</div>
+            <div style={{ display: "flex", fontFamily: SERIF, fontWeight: 600, fontSize: 64, color: style.ink }}>
+              {data.storeName}
+            </div>
           )}
         </div>
 
-        {/* Cliente */}
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginTop: 22 }}>
-          <div style={{ display: "flex", fontSize: 22, letterSpacing: 6, color: C.gold, textTransform: "uppercase", fontWeight: 600 }}>
-            Pedido de
-          </div>
-          <div style={{ display: "flex", fontSize: 54, fontWeight: 700, marginTop: 6, textAlign: "center", color: C.wineDark }}>
-            {data.customerName}
-          </div>
-          <div style={{ display: "flex", fontFamily: NUM, fontSize: 22, color: C.muted, marginTop: 6 }}>{formatOrderDate(data.orderDate)}</div>
+        <div style={{ display: "flex", marginTop: 40 }}>
+          <Hairline color={style.details} />
         </div>
 
-        {/* Fotos das peças */}
         <div
           style={{
             display: "flex",
-            flexWrap: count === 1 ? "nowrap" : "wrap",
-            flexDirection: count === 1 ? "column" : "row",
-            alignItems: count === 1 ? "center" : "flex-start",
-            justifyContent: "center",
+            fontFamily: SERIF,
+            fontWeight: 500,
+            fontSize: 52,
             marginTop: 34,
-            width: "100%",
-            position: "relative",
+            textAlign: "center",
+            color: style.ink,
           }}
         >
-          {data.items.map((item, index) => (
+          Especialmente para você, {data.customerFirstName}
+        </div>
+        <div
+          style={{
+            display: "flex",
+            fontFamily: SANS,
+            fontWeight: 400,
+            fontSize: 17,
+            letterSpacing: 3,
+            textTransform: "uppercase",
+            color: style.muted,
+            marginTop: 16,
+          }}
+        >
+          Pedido {data.orderCode} · {formatOrderDate(data.orderDate)}
+        </div>
+
+        {/* Peças */}
+        <div style={{ display: "flex", flexDirection: "column", width: "100%", marginTop: 56 }}>
+          {rows.map((row, rowIndex) => (
             <div
-              key={index}
+              key={rowIndex}
               style={{
                 display: "flex",
-                position: "relative",
-                width: card.width,
-                height: card.height,
-                marginLeft: index % 2 === 1 ? GAP : 0,
-                marginTop: index >= 2 ? GAP : 0,
-                borderRadius: 64,
-                border: "5px solid #fffaf5",
-                background: "#ead3c6",
-                overflow: "hidden",
+                justifyContent: "center",
+                alignItems: "flex-start",
+                marginTop: rowIndex === 0 ? 0 : 40,
               }}
             >
-              {item.coverDataUri ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={item.coverDataUri}
-                  width={card.width}
-                  height={card.height}
-                  alt=""
-                  style={{ position: "absolute", top: 0, left: 0, objectFit: "cover" }}
-                />
-              ) : null}
-
-              {count > 1 ? <Badge item={item} count={count} style={{ position: "absolute", left: 22, right: 22, bottom: 22 }} /> : null}
+              {row.map((item, index) => (
+                <div key={index} style={{ display: "flex", marginLeft: index === 0 ? 0 : GAP }}>
+                  <ItemBlock item={item} count={count} style={style} />
+                </div>
+              ))}
             </div>
           ))}
-          {count === 1 ? (
-            <Badge item={data.items[0]} count={1} style={{ width: 560, marginTop: -64 }} />
-          ) : null}
-          {count === 2 ? (
-            <div
-              style={{
-                position: "absolute",
-                left: "50%",
-                top: card.height / 2 - 40,
-                marginLeft: -34,
-                width: 68,
-                height: 68,
-                alignItems: "center",
-                justifyContent: "center",
-                display: "flex",
-                borderRadius: 34,
-                background: "#fff4ea",
-                border: `3px solid ${C.gold}`,
-              }}
-            >
-              <div style={{ position: "absolute", display: "flex", width: 34, height: 8, borderRadius: 4, background: C.wine }} />
-              <div style={{ position: "absolute", display: "flex", width: 8, height: 34, borderRadius: 4, background: C.wine }} />
-            </div>
-          ) : null}
         </div>
 
         {/* Total */}
         <div
           style={{
             display: "flex",
+            flexDirection: "column",
             alignItems: "center",
-            justifyContent: "center",
-            marginTop: 40,
-            padding: "20px 56px",
-            background: `linear-gradient(180deg, #8a1c3f 0%, ${C.wineDark} 100%)`,
-            border: `3px solid ${C.gold}`,
-            borderRadius: 90,
-            minWidth: 720,
+            width: "100%",
+            marginTop: 56,
+            padding: "44px 40px",
+            background: style.primary,
+            borderRadius: 22,
           }}
         >
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-            <div style={{ display: "flex", fontSize: 34, fontWeight: 600, color: "#fbe9c6" }}>{totalLabel}</div>
-            <div style={{ display: "flex", fontFamily: NUM, fontSize: 80, fontWeight: 700, color: C.goldLight, lineHeight: 1.05 }}>
-              {formatBRL(data.totalAmount)}
-            </div>
+          <div
+            style={{
+              display: "flex",
+              fontFamily: SANS,
+              fontWeight: 500,
+              fontSize: 19,
+              letterSpacing: 6,
+              textTransform: "uppercase",
+              color: style.onPrimaryMuted,
+            }}
+          >
+            Total do seu pedido
+          </div>
+          <div style={{ display: "flex", marginTop: 14 }}>
+            <Hairline color={style.details} width={56} />
+          </div>
+          <div
+            style={{
+              display: "flex",
+              fontFamily: SANS,
+              fontWeight: 500,
+              fontSize: 78,
+              letterSpacing: 1,
+              lineHeight: 1.1,
+              marginTop: 16,
+              color: style.onPrimary,
+            }}
+          >
+            {formatBRL(data.totalAmount)}
           </div>
         </div>
 
         {data.paidAmount > 0 ? (
-          <div style={{ display: "flex", fontFamily: NUM, justifyContent: "center", marginTop: 22, fontSize: 30, color: C.muted }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              fontFamily: SANS,
+              fontSize: 22,
+              color: style.muted,
+              marginTop: 26,
+            }}
+          >
             <div style={{ display: "flex" }}>Já pago {formatBRL(Math.min(data.paidAmount, data.totalAmount))}</div>
-            <div style={{ display: "flex", margin: "0 18px", color: C.gold }}>|</div>
-            <div style={{ display: "flex", fontWeight: 700, color: C.wine }}>
+            <div style={{ display: "flex", margin: "0 16px", color: style.details }}>·</div>
+            <div style={{ display: "flex", fontWeight: 600, color: style.ink }}>
               {pending > 0 ? `Falta ${formatBRL(pending)}` : "Pagamento completo"}
             </div>
           </div>
         ) : null}
 
-        {/* Pix */}
-        {data.pixKey ? (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", marginTop: 34 }}>
-            {data.pixQr ? (
-              <div style={{ display: "flex", padding: 12, background: "#ffffff", border: `2px solid ${C.gold}`, borderRadius: 24, marginRight: 36 }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={data.pixQr} width={220} height={220} alt="" />
-              </div>
-            ) : null}
-            <div style={{ display: "flex", flexDirection: "column", alignItems: data.pixQr ? "flex-start" : "center" }}>
-              <div style={{ display: "flex", fontSize: 50, fontWeight: 700, color: C.wine }}>Pague com Pix</div>
-              <div
-                style={{
-                  display: "flex",
-                  marginTop: 12,
-                  padding: "6px 30px",
-                  fontSize: 26,
-                  fontWeight: 700,
-                  color: C.wineDark,
-                  background: "linear-gradient(180deg, #fff3d6 0%, #f3dca8 100%)",
-                  border: `2px solid ${C.gold}`,
-                  borderRadius: 40,
-                }}
-              >
-                {data.pixKeyType ? `Chave Pix (${data.pixKeyType})` : "Chave Pix"}
-              </div>
-              <div style={{ display: "flex", fontFamily: NUM, fontSize: data.pixQr ? 46 : 58, fontWeight: 700, marginTop: 12, color: C.wine }}>
-                {data.pixKey}
-              </div>
-              <div style={{ display: "flex", fontSize: 30, fontWeight: 600, color: C.wineDark, marginTop: 2 }}>{data.storeName}</div>
-              {data.pixQr ? (
-                <div style={{ display: "flex", fontSize: 20, color: C.muted, marginTop: 6 }}>ou aponte a câmera do banco para o QR Code</div>
-              ) : null}
+        {/* Pagamento */}
+        {data.payment ? (
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%", marginTop: 56 }}>
+            <Hairline color={style.details} width={96} />
+            <div
+              style={{
+                display: "flex",
+                fontFamily: SANS,
+                fontWeight: 500,
+                fontSize: 19,
+                letterSpacing: 6,
+                textTransform: "uppercase",
+                color: style.muted,
+                marginTop: 30,
+              }}
+            >
+              Pagamento via Pix
+            </div>
+            <div style={{ display: "flex", fontFamily: SANS, fontSize: 20, color: style.muted, marginTop: 22 }}>
+              {data.payment.type}
+            </div>
+            <div
+              style={{
+                display: "flex",
+                fontFamily: SANS,
+                fontWeight: 600,
+                fontSize: 42,
+                letterSpacing: 1,
+                color: style.ink,
+                marginTop: 8,
+                textAlign: "center",
+              }}
+            >
+              {data.payment.label}
+            </div>
+            <div style={{ display: "flex", fontFamily: SANS, fontSize: 20, color: style.muted, marginTop: 14 }}>
+              Beneficiário: {data.payment.beneficiary}
             </div>
           </div>
         ) : null}
 
-        {/* Rodapé */}
-        <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center", width: "100%" }}>
-          <div style={{ display: "flex", width: 240, height: 2, background: C.gold }} />
-          <div style={{ display: "flex", margin: "0 22px" }}>
-            <Heart size={56} />
+        {/* Agradecimento, versículo e assinatura */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            flex: 1,
+            justifyContent: "center",
+            width: "100%",
+            marginTop: 56,
+            paddingBottom: 56,
+          }}
+        >
+          <Hairline color={style.details} width={96} />
+          {data.thanks ? (
+            <div
+              style={{
+                display: "flex",
+                fontFamily: SERIF,
+                fontStyle: "italic",
+                fontWeight: 500,
+                fontSize: 32,
+                lineHeight: 1.4,
+                textAlign: "center",
+                maxWidth: 780,
+                color: style.ink,
+                marginTop: 34,
+                justifyContent: "center",
+              }}
+            >
+              {data.thanks}
+            </div>
+          ) : null}
+          {data.verse ? (
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginTop: 34 }}>
+              <div
+                style={{
+                  display: "flex",
+                  fontFamily: SERIF,
+                  fontWeight: 500,
+                  fontSize: 28,
+                  lineHeight: 1.4,
+                  textAlign: "center",
+                  maxWidth: 700,
+                  color: style.muted,
+                  justifyContent: "center",
+                }}
+              >
+                {`“${data.verse.text}”`}
+              </div>
+              {data.verse.reference ? (
+                <div
+                  style={{
+                    display: "flex",
+                    fontFamily: SANS,
+                    fontSize: 16,
+                    letterSpacing: 4,
+                    textTransform: "uppercase",
+                    color: style.details,
+                    marginTop: 14,
+                  }}
+                >
+                  {data.verse.reference}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          <div
+            style={{
+              display: "flex",
+              fontFamily: SERIF,
+              fontWeight: 600,
+              fontSize: 36,
+              color: style.ink,
+              marginTop: 40,
+              textAlign: "center",
+              justifyContent: "center",
+            }}
+          >
+            {data.signature}
           </div>
-          <div style={{ display: "flex", width: 240, height: 2, background: C.gold }} />
         </div>
       </div>
     </div>
