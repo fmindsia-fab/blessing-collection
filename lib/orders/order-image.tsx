@@ -437,8 +437,21 @@ export function OrderImage({ data }: { data: OrderImageData }) {
               {data.payment.label}
             </div>
             {data.payment.beneficiary ? (
-              <div style={{ display: "flex", fontFamily: SANS, fontSize: 22, color: style.muted, marginTop: 14 }}>
-                Beneficiário: {data.payment.beneficiary}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "baseline",
+                  justifyContent: "center",
+                  fontFamily: SANS,
+                  fontSize: 22,
+                  color: style.muted,
+                  marginTop: 14,
+                }}
+              >
+                <div style={{ display: "flex" }}>Beneficiário:</div>
+                <div style={{ display: "flex", fontWeight: 600, fontSize: 26, color: style.ink, marginLeft: 10 }}>
+                  {data.payment.beneficiary}
+                </div>
               </div>
             ) : null}
           </div>
