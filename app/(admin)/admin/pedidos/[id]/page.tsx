@@ -71,6 +71,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               totalAmount={order.total_amount}
               pixKey={storePrivate.pix_key}
             />
+            <ActionLink href={`/admin/pedidos/${id}/resumo-imagem`} external variant="outline" className="h-10 px-5">
+              Imagem do pedido
+            </ActionLink>
             <ActionLink href={`/admin/pedidos/${id}/agradecimento`} variant="outline" className="h-10 px-5">
               Cartão de agradecimento
             </ActionLink>
