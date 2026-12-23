@@ -23,7 +23,6 @@ export function ThankYouCard({
   items,
   couponCode,
   couponPercent,
-  pixKey,
   instagramHandle,
 }: {
   storeName: string;
@@ -32,7 +31,6 @@ export function ThankYouCard({
   items: ThankYouItem[];
   couponCode: string;
   couponPercent: number;
-  pixKey: string | null;
   instagramHandle: string | null;
 }) {
   const firstItem = items[0];
@@ -198,23 +196,6 @@ export function ThankYouCard({
           </div>
         ) : null}
       </div>
-
-      {pixKey ? (
-        <div
-          className="mt-3 flex flex-col items-center gap-1 rounded-[3px] border px-4 py-5 text-center"
-          style={{ borderColor: "#b08d57", background: "linear-gradient(135deg, #f6efe4, #d9c39a 220%)" }}
-        >
-          <p
-            className="break-words text-[1.5rem] font-bold sm:text-[1.75rem]"
-            style={{ fontFamily: "var(--font-card-display), Georgia, serif", color: "#3d2b22" }}
-          >
-            {pixKey}
-          </p>
-          <p className="text-[9.5px] uppercase" style={{ letterSpacing: "0.22em", color: "#6b5645" }}>
-            PIX CNPJ
-          </p>
-        </div>
-      ) : null}
 
       <div className="mt-[30px] text-center">
         <p className="text-[9px] uppercase" style={{ letterSpacing: "0.3em", color: "#b08d57" }}>
