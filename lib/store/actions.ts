@@ -35,6 +35,7 @@ const storeSettingsSchema = z
     // 0010), então a validação de valor conhecido é feita aqui.
     fontFamily: z.string().refine(isCuratedFont, "Selecione uma das fontes disponíveis"),
     pixKey: z.string().trim().max(140).optional(),
+    pixBeneficiaryName: z.string().trim().max(80, "Use no máximo 80 caracteres").optional(),
     ...craftProfileSettingsShape,
     ...marketplaceExtrasShape,
   })
@@ -61,6 +62,7 @@ export async function updateStoreSettings(
     description: formData.get("description"),
     fontFamily: formData.get("fontFamily"),
     pixKey: formData.get("pixKey"),
+    pixBeneficiaryName: formData.get("pixBeneficiaryName") ?? undefined,
     city: String(formData.get("city") ?? ""),
     state: String(formData.get("state") ?? ""),
     craftTypes: formData.getAll("craftTypes"),
@@ -111,6 +113,18 @@ export async function updateStoreSettings(
     .upsert({ store_id: store.id, pix_key: parsed.data.pixKey || null }, { onConflict: "store_id" });
 
   if (pixError) return { error: "Configurações salvas, mas não foi possível salvar a chave Pix." };
+
+  // Nome do beneficiário (migration 0055), em gravação à parte: se a coluna ainda não existir,
+  // a chave Pix acima já foi salva e só este campo avisa.
+  if (parsed.data.pixBeneficiaryName !== undefined) {
+    const { error: beneficiaryError } = await supabase
+      .from("store_private")
+      .upsert(
+        { store_id: store.id, pix_beneficiary_name: parsed.data.pixBeneficiaryName || null },
+        { onConflict: "store_id" },
+      );
+    if (beneficiaryError) return { error: "Configurações salvas, mas não foi possível salvar o nome do beneficiário." };
+  }
 
   revalidatePath("/admin/configuracoes");
   revalidatePath("/", "layout");

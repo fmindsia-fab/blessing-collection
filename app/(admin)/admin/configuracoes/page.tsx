@@ -1,5 +1,5 @@
 import { getActiveStore, getSiteUrl } from "@/lib/store/get-active-store";
-import { getStorePrivate } from "@/lib/store/private";
+import { getPixBeneficiaryName, getStorePrivate } from "@/lib/store/private";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { StoreSettingsForm } from "./store-settings-form";
 import { StoreLogoForm } from "./store-logo-form";
@@ -49,6 +49,7 @@ export default async function AdminSettingsPage({
   const notice = checkout ? CHECKOUT_NOTICE[checkout] : undefined;
   const store = await getActiveStore();
   const storePrivate = await getStorePrivate(store.id);
+  const pixBeneficiaryName = await getPixBeneficiaryName(store.id);
   const siteUrl = await getSiteUrl();
   const planPriceLabel = await getPlanPriceLabel();
   const imageSettings = await getOrderImageSettings(store.id);
@@ -92,7 +93,7 @@ export default async function AdminSettingsPage({
       </nav>
 
       <SettingsSection id="dados" title="Dados da loja">
-        <StoreSettingsForm store={{ ...store, pix_key: storePrivate.pix_key }} />
+        <StoreSettingsForm store={{ ...store, pix_key: storePrivate.pix_key, pix_beneficiary_name: pixBeneficiaryName }} />
       </SettingsSection>
 
       <SettingsSection id="fonte">

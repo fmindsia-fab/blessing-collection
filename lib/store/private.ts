@@ -44,3 +44,18 @@ export async function getStorePrivate(storeId: string): Promise<StorePrivate> {
 
   return data ? { ...STORE_PRIVATE_DEFAULTS, ...data } : STORE_PRIVATE_DEFAULTS;
 }
+
+/**
+ * Nome do beneficiário do Pix (migration 0055), lido à parte de getStorePrivate: se a coluna ainda
+ * não existir no banco, só este nome some, e a chave Pix e o resto continuam funcionando.
+ */
+export async function getPixBeneficiaryName(storeId: string): Promise<string | null> {
+  const supabase = await createServerSupabaseClient();
+  const { data, error } = await supabase
+    .from("store_private")
+    .select("pix_beneficiary_name")
+    .eq("store_id", storeId)
+    .maybeSingle();
+  if (error) return null;
+  return data?.pix_beneficiary_name?.trim() || null;
+}

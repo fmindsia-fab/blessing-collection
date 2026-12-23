@@ -38,7 +38,7 @@ export type OrderImageData = {
   totalAmount: number;
   paidAmount: number;
   /** Só preenchido quando ainda há valor a receber e a loja quer mostrar o pagamento. */
-  payment: { type: string; label: string; beneficiary: string } | null;
+  payment: { type: string; label: string; beneficiary: string | null } | null;
   thanks: string | null;
   verse: { text: string; reference: string } | null;
   signature: string;
@@ -125,9 +125,9 @@ function lines(text: string, widthPx: number, fontSize: number, charWidth: numbe
 
 function itemInfoHeight(item: OrderImageItem, count: number): number {
   const width = getCardSize(count).width;
-  const nameSize = count === 1 ? 44 : 34;
-  const variantSize = count === 1 ? 21 : 19;
-  const priceSize = count === 1 ? 26 : 23;
+  const nameSize = count === 1 ? 52 : 42;
+  const variantSize = count === 1 ? 26 : 23;
+  const priceSize = count === 1 ? 31 : 27;
   const name = lines(item.name, width, nameSize, 0.52) * nameSize * 1.2;
   const variant = item.variantName ? 8 + lines(item.variantName, width, variantSize, 0.62) * variantSize * 1.45 : 0;
   return 26 + name + variant + 12 + priceSize * 1.5;
@@ -153,7 +153,7 @@ export function getOrderImageHeight(data: OrderImageData): number {
 
   const header = 56 + LOGO_BOX.height + 40 + 34 + 62 + 16 + 24 + 56;
   const total = 56 + 240 + (data.paidAmount > 0 ? 70 : 0);
-  const payment = data.payment ? 56 + 230 : 0;
+  const payment = data.payment ? 56 + 230 + (data.payment.beneficiary ? 0 : -30) : 0;
   const thanks = data.thanks ? 34 + lines(data.thanks, 780, 32, 0.45) * 46 : 0;
   const verse = data.verse ? 34 + lines(data.verse.text, 700, 28, 0.45) * 40 + (data.verse.reference ? 40 : 0) : 0;
   const closing = 56 + 2 + 40 + 44 + 56 + thanks + verse;
@@ -171,7 +171,7 @@ function Hairline({ color, width = 72 }: { color: string; width?: number }) {
 
 function ItemBlock({ item, count, style }: { item: OrderImageItem; count: number; style: OrderImageStyle }) {
   const card = getCardSize(count);
-  const nameSize = count === 1 ? 44 : 34;
+  const nameSize = count === 1 ? 52 : 42;
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: card.width }}>
       <div
@@ -212,7 +212,7 @@ function ItemBlock({ item, count, style }: { item: OrderImageItem; count: number
               display: "flex",
               fontFamily: SANS,
               fontWeight: 400,
-              fontSize: count === 1 ? 21 : 19,
+              fontSize: count === 1 ? 26 : 23,
               lineHeight: 1.45,
               color: style.muted,
               marginTop: 8,
@@ -228,7 +228,7 @@ function ItemBlock({ item, count, style }: { item: OrderImageItem; count: number
             display: "flex",
             fontFamily: SANS,
             fontWeight: 500,
-            fontSize: count === 1 ? 26 : 23,
+            fontSize: count === 1 ? 31 : 27,
             color: style.ink,
             marginTop: 12,
             letterSpacing: 0.5,
@@ -436,9 +436,11 @@ export function OrderImage({ data }: { data: OrderImageData }) {
             >
               {data.payment.label}
             </div>
-            <div style={{ display: "flex", fontFamily: SANS, fontSize: 20, color: style.muted, marginTop: 14 }}>
-              Beneficiário: {data.payment.beneficiary}
-            </div>
+            {data.payment.beneficiary ? (
+              <div style={{ display: "flex", fontFamily: SANS, fontSize: 22, color: style.muted, marginTop: 14 }}>
+                Beneficiário: {data.payment.beneficiary}
+              </div>
+            ) : null}
           </div>
         ) : null}
 

@@ -29,6 +29,7 @@ type StoreSettingsFormProps = {
     custom_font_url?: string | null;
     custom_font_name?: string | null;
     pix_key?: string | null;
+    pix_beneficiary_name?: string | null;
     city?: string | null;
     state?: string | null;
     craft_types?: string[] | null;
@@ -108,6 +109,20 @@ export function StoreSettingsForm({ store }: StoreSettingsFormProps) {
         />
         <span className="text-xs text-muted-foreground">
           Usada ao montar a cobrança de um pedido para enviar à cliente.
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="pixBeneficiaryName">Nome do beneficiário do Pix</Label>
+        <Input
+          id="pixBeneficiaryName"
+          name="pixBeneficiaryName"
+          defaultValue={store.pix_beneficiary_name ?? ""}
+          placeholder="Nome que aparece no banco ao pagar (empresa ou pessoa)"
+          maxLength={80}
+        />
+        <span className="text-xs text-muted-foreground">
+          Aparece na imagem do pedido, abaixo da chave. Se ficar vazio, a linha não é mostrada.
         </span>
       </div>
 

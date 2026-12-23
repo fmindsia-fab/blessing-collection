@@ -1,5 +1,5 @@
 import { getActiveStore } from "@/lib/store/get-active-store";
-import { getStorePrivate } from "@/lib/store/private";
+import { getPixBeneficiaryName, getStorePrivate } from "@/lib/store/private";
 import { describePixKey } from "@/lib/pix/display";
 import { LOGO_BOX, fetchImageAsPng, type OrderImageData } from "@/lib/orders/order-image";
 import { renderOrderImage } from "@/lib/orders/order-image-response";
@@ -19,8 +19,9 @@ export async function POST(request: Request) {
 
   const settings = parsed.data;
   const store = await getActiveStore();
-  const [storePrivate, logo] = await Promise.all([
+  const [storePrivate, beneficiary, logo] = await Promise.all([
     getStorePrivate(store.id),
+    getPixBeneficiaryName(store.id),
     fetchImageAsPng(store.logo_url ?? null, LOGO_BOX, "inside"),
   ]);
   const pix = describePixKey(storePrivate.pix_key);
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
     ],
     totalAmount: 219.9,
     paidAmount: 0,
-    payment: settings.showPayment && pix ? { ...pix, beneficiary: store.name } : null,
+    payment: settings.showPayment && pix ? { ...pix, beneficiary } : null,
     thanks: settings.showThanks ? fillTokens(settings.thanksMessage, DEFAULT_THANKS_MESSAGE, tokens) : null,
     verse: settings.showVerse && settings.verseText ? { text: settings.verseText, reference: settings.verseReference } : null,
     signature: fillTokens(settings.signature, DEFAULT_SIGNATURE, tokens),

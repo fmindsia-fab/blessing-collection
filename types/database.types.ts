@@ -188,6 +188,8 @@ export interface Database {
         Row: {
           store_id: string;
           pix_key: string | null;
+          /** Nome do beneficiário do Pix (migration 0055). */
+          pix_beneficiary_name: string | null;
           monthly_pay: number;
           monthly_fixed_cost: number;
           productive_hours_per_month: number;
@@ -204,6 +206,7 @@ export interface Database {
         Insert: {
           store_id: string;
           pix_key?: string | null;
+          pix_beneficiary_name?: string | null;
           cash_opening_balance?: number;
           cash_opening_date?: string | null;
           monthly_pay?: number;

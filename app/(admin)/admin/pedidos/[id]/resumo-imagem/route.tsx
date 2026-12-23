@@ -1,5 +1,5 @@
 import { getActiveStore } from "@/lib/store/get-active-store";
-import { getStorePrivate } from "@/lib/store/private";
+import { getPixBeneficiaryName, getStorePrivate } from "@/lib/store/private";
 import { getOrder } from "@/lib/orders/queries";
 import { describeItemVariants } from "@/lib/orders/item-variants";
 import { describePixKey } from "@/lib/pix/display";
@@ -21,7 +21,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!result) return new Response("Pedido não encontrado", { status: 404 });
 
   const { order, items } = result;
-  const [storePrivate, settings] = await Promise.all([getStorePrivate(store.id), getOrderImageSettings(store.id)]);
+  const [storePrivate, settings, beneficiary] = await Promise.all([
+    getStorePrivate(store.id),
+    getOrderImageSettings(store.id),
+    getPixBeneficiaryName(store.id),
+  ]);
 
   const card = getCardSize(items.length);
   const [logo, covers] = await Promise.all([
@@ -54,7 +58,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     })),
     totalAmount,
     paidAmount,
-    payment: settings.showPayment && needsPayment && pix ? { ...pix, beneficiary: store.name } : null,
+    payment: settings.showPayment && needsPayment && pix ? { ...pix, beneficiary } : null,
     thanks: settings.showThanks ? fillTokens(settings.thanksMessage, DEFAULT_THANKS_MESSAGE, tokens) : null,
     verse: settings.showVerse && settings.verseText.trim()
       ? { text: settings.verseText.trim(), reference: settings.verseReference.trim() }
